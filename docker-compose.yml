@@ -1,0 +1,139 @@
+name: ai-weather-routing
+
+services:
+  # Optimizer API 
+  optimizer:
+    build:
+      context: .
+      dockerfile: deploy/optimizer/Dockerfile
+    container_name: awr-optimizer
+    restart: unless-stopped
+    volumes:
+      - ./models:/app/models:ro
+      - ./data:/app/data:ro
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - REDIS_TTL=${REDIS_TTL:-3600}
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - internal
+
+  # Dashboard
+  dashboard:
+    build:
+      context: .
+      dockerfile: deploy/dashboard/Dockerfile
+    container_name: awr-dashboard
+    restart: unless-stopped
+    volumes:
+      - ./models:/app/models:ro
+      - ./data:/app/data:ro
+    depends_on:
+      - optimizer
+    networks:
+      - internal
+
+  # Climate Updater
+  climate-updater:
+    build:
+      context: .
+      dockerfile: deploy/climate-updater/Dockerfile
+    container_name: awr-climate-updater
+    restart: unless-stopped
+    volumes:
+      - ./data/copernicus:/data/copernicus
+    environment:
+      - COPERNICUS_USER=${COPERNICUS_USER}
+      - COPERNICUS_PASS=${COPERNICUS_PASS}
+      - OPTIMIZER_RELOAD_URL=http://optimizer:8001/api/v1/reload-climate
+    networks:
+      - internal
+    profiles:
+      - climate
+
+  # Redis (Cache)
+  redis:
+    image: redis:7-alpine
+    container_name: awr-redis
+    restart: unless-stopped
+    command: >
+      redis-server
+        --maxmemory 256mb
+        --maxmemory-policy allkeys-lru
+        --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - internal
+
+  # Nginx
+  nginx:
+    image: nginx:alpine
+    container_name: awr-nginx
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - optimizer
+      - dashboard
+    networks:
+      - internal
+
+  # Prometheus (Métricas)
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: awr-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./deploy/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.retention.time=30d'
+    networks:
+      - internal
+    profiles:
+      - monitoring
+
+  # Grafana (Dashboards)
+  grafana:
+    image: grafana/grafana:latest
+    container_name: awr-grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./deploy/monitoring/grafana/provisioning:/etc/grafana/provisioning
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    depends_on:
+      - prometheus
+    networks:
+      - internal
+    profiles:
+      - monitoring
+
+volumes:
+  redis_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  internal:
+    driver: bridge
