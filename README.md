@@ -410,16 +410,6 @@ Dashboard interactivo con 6 páginas:
 - [ ] Autenticación JWT en la API
 - [ ] Pipeline orquestado con Airflow/Prefect
 
----
-
-## Documentación
-
-- **[docs/DOCUMENTATION.md](docs/DOCUMENTATION.md)** — Flujo completo del sistema paso a paso
-- **[docs/AI_Weather_Routing_Informe_Final.docx](docs/)** — Informe técnico del proyecto
-- **[docs/AI_Weather_Routing_Despliegue_Tecnico.docx](docs/)** — Especificaciones de infraestructura
-
----
-
 ## Licencia
 
 MIT License — ver [LICENSE](LICENSE) para detalles.
